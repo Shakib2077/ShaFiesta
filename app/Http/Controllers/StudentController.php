@@ -6,6 +6,7 @@ use App\Models\AcademicYear;
 use App\Models\Attendance;
 use App\Models\Document;
 use App\Models\Exam;
+use App\Models\FeeAssignment;
 use App\Models\FeeInvoice;
 use App\Models\Mark;
 use App\Models\SchoolClass;
@@ -22,6 +23,7 @@ use chillerlan\QRCode\QROptions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -68,14 +70,12 @@ class StudentController extends Controller
     public function restore(Student $student): RedirectResponse
     {
         $student->restore();
-
         return redirect()->route('students.index')->with('success', "{$student->name} has been restored.");
     }
 
     public function forceDestroy(Student $student): RedirectResponse
     {
         $student->forceDelete();
-
         return redirect()->route('students.trash')->with('success', 'Student record permanently deleted.');
     }
 
@@ -104,29 +104,46 @@ class StudentController extends Controller
 
     public function show(Student $student): View
     {
-        $student->load(['schoolClass', 'section', 'academicYear', 'documents', 'activities']);
+        // Eager load all relationships in one go
+        $student->load([
+            'schoolClass', 'section', 'academicYear', 'documents', 'activities',
+            'bookIssues.book', 'achievements', 'certificates',
+            'promotions.fromClass', 'promotions.toClass', 'promotions.fromSection', 'promotions.toSection', 'promotions.academicYear',
+        ]);
 
-        // Attendance summary (rolling 30 school days)
+        // Attendance summary — use DB aggregation instead of Eloquent
+        $attAll = Attendance::where('student_id', $student->id)
+            ->selectRaw("SUM(status = 'present') as present, SUM(status = 'absent') as absent, SUM(status = 'late') as late, SUM(status = 'leave') as leave_count, COUNT(*) as total")
+            ->first();
+
         $attSummary = Attendance::where('student_id', $student->id)
             ->where('date', '>=', now()->subDays(30))
             ->selectRaw("SUM(status = 'present') as present, SUM(status = 'absent') as absent, SUM(status = 'late') as late, SUM(status = 'leave') as leave_count, COUNT(*) as total")
             ->first();
 
-        // Marks grouped per exam
-        $results = Mark::where('student_id', $student->id)
+        // Monthly attendance for chart — DB aggregation
+        $attMonthly = Attendance::where('student_id', $student->id)
+            ->where('date', '>=', now()->subMonths(6))
+            ->selectRaw("DATE_FORMAT(date, '%Y-%m') as month, SUM(status = 'present') as present, COUNT(*) as total")
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+
+        // Marks with eager loading — single query
+        $marks = Mark::where('student_id', $student->id)
             ->with(['exam', 'subject'])
             ->orderByDesc('created_at')
             ->get()
             ->groupBy('exam_id');
 
-        $examSummaries = $results->map(function ($marks, $examId) {
-            $total = $marks->sum('obtained_marks');
-            $possible = $marks->sum('subject.full_marks');
+        $examSummaries = $marks->map(function ($examMarks) {
+            $total = $examMarks->sum('obtained_marks');
+            $possible = $examMarks->sum(fn ($m) => $m->subject->full_marks ?? 0);
             $pct = $possible > 0 ? round($total / $possible * 100, 1) : 0;
 
             return [
-                'exam' => $marks->first()->exam,
-                'marks' => $marks,
+                'exam' => $examMarks->first()->exam,
+                'marks' => $examMarks,
                 'total' => $total,
                 'possible' => $possible,
                 'percentage' => $pct,
@@ -134,28 +151,55 @@ class StudentController extends Controller
             ];
         });
 
+        $gpaHistory = $examSummaries->map(fn ($s) => [
+            'exam' => $s['exam']->name,
+            'gpa' => Grade::point($s['percentage']),
+            'pct' => $s['percentage'],
+        ])->values();
+
+        // Subject performance — eager load
+        $subjectPerf = $student->marks()->with('subject')
+            ->get()
+            ->groupBy('subject_id')
+            ->map(fn ($rows) => [
+                'subject' => $rows->first()->subject,
+                'avg' => round($rows->avg('obtained_marks'), 1),
+                'max' => $rows->max('obtained_marks'),
+                'min' => $rows->min('obtained_marks'),
+                'count' => $rows->count(),
+            ])->values();
+
+        // Fee data (new fee system) — eager load
+        $feeAssignments = FeeAssignment::where('student_id', $student->id)
+            ->with('feeStructure')
+            ->latest()
+            ->get();
+        $totalFee = $feeAssignments->sum('amount');
+        $totalDiscount = $feeAssignments->sum('discount');
+        $totalPaid = $feeAssignments->sum('paid');
+        $totalDue = $totalFee - $totalDiscount - $totalPaid;
+
+        // Legacy invoices — eager load
         $invoices = FeeInvoice::where('student_id', $student->id)
             ->withCount('payments')
             ->latest()
             ->get();
 
-        $promotions = $student->promotions()->with(['fromClass', 'toClass', 'fromSection', 'toSection', 'academicYear'])->latest()->get();
+        // Transport
+        $bus = $student->bus();
 
-        // Academic journey: earliest → latest status rows grouped by class move
+        // Promotions & journey — eager load
+        $promotions = $student->promotions()->with(['fromClass', 'toClass', 'fromSection', 'toSection', 'academicYear'])->latest()->get();
         $journey = StudentStatusHistory::where('student_id', $student->id)
             ->with(['schoolClass', 'section', 'academicYear'])
             ->orderBy('created_at')
             ->orderBy('id')
             ->get();
 
-        $history = StudentStatusHistory::where('student_id', $student->id)
-            ->with(['schoolClass', 'section', 'academicYear'])
-            ->latest()
-            ->limit(15)
-            ->get();
-
         return view('students.show', compact(
-            'student', 'attSummary', 'examSummaries', 'invoices', 'promotions', 'journey', 'history'
+            'student', 'attAll', 'attSummary', 'attMonthly', 'examSummaries', 'gpaHistory', 'subjectPerf',
+            'feeAssignments', 'totalFee', 'totalDiscount', 'totalPaid', 'totalDue',
+            'invoices', 'bus', 'promotions', 'journey'
         ));
     }
 
@@ -189,7 +233,6 @@ class StudentController extends Controller
     {
         $name = $student->name;
         $student->delete();
-
         return redirect()->route('students.index')->with('success', "{$name} was moved to the recycle bin.");
     }
 
@@ -227,7 +270,6 @@ class StudentController extends Controller
         ]);
 
         $student->logActivity('document', 'Document uploaded', "Added ".str_replace('_', ' ', $request->category));
-
         return back()->with('success', 'Document uploaded securely.');
     }
 
@@ -235,7 +277,6 @@ class StudentController extends Controller
     {
         abort_if($document->documentable_type !== Student::class || $document->documentable_id !== $student->id, 404);
         $document->delete();
-
         return back()->with('success', 'Document deleted.');
     }
 
@@ -246,7 +287,7 @@ class StudentController extends Controller
             ->when($request->filled('class_id'), fn ($q) => $q->where('class_id', $request->class_id))
             ->orderBy('class_id')
             ->orderBy('roll')
-            ->get();
+            ->cursor(); // Use cursor for memory efficiency on large datasets
 
         $filename = 'students-'.now()->format('Ymd-His').'.csv';
         $headers = [
@@ -273,14 +314,12 @@ class StudentController extends Controller
     public function idCard(Student $student): View
     {
         $qr = $this->qrDataUri(route('students.show', $student));
-
         return view('students.id-card', compact('student', 'qr'));
     }
 
     public function idCardPdf(Student $student)
     {
         $qr = $this->qrDataUri(route('students.show', $student));
-
         return Pdf::loadView('students.id-card-pdf', compact('student', 'qr'))
             ->setPaper([0, 0, 380, 250], 'landscape')
             ->download('ID-Card-'.$student->student_id.'.pdf');
@@ -294,7 +333,6 @@ class StudentController extends Controller
             'scale' => 6,
             'imageBase64' => true,
         ]);
-
         return (new QRCode($options))->render($content);
     }
 
@@ -339,7 +377,6 @@ class StudentController extends Controller
     {
         $last = Student::withTrashed()->orderByDesc('id')->value('student_id');
         $seq = $last ? ((int) substr($last, -4)) + 1 : 1;
-
         return 'STD-'.date('Y').'-'.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 
@@ -347,8 +384,54 @@ class StudentController extends Controller
     {
         $year = date('Y');
         $count = Student::withTrashed()->where('admission_number', 'like', 'ADM-'.$year.'-%')->count() + 1;
-
         return 'ADM-'.$year.'-'.str_pad((string) $count, 4, '0', STR_PAD_LEFT);
+    }
+
+    /* --- Achievements & Certificates --- */
+    public function storeAchievement(Request $request, Student $student): \Illuminate\Http\RedirectResponse
+    {
+        $data = $request->validate([
+            'title' => 'required|string|max:150',
+            'type' => 'required|in:academic,sports,cultural,other',
+            'description' => 'nullable|string|max:1000',
+            'date' => 'nullable|date',
+            'issued_by' => 'nullable|string|max:100',
+        ]);
+        $student->achievements()->create($data);
+        $student->logActivity('achievement', 'Achievement added', $data['title']);
+        return back()->with('success', 'Achievement recorded.');
+    }
+
+    public function destroyAchievement(Student $student, \App\Models\Achievement $achievement): \Illuminate\Http\RedirectResponse
+    {
+        abort_if($achievement->student_id !== $student->id, 403);
+        $achievement->delete();
+        return back()->with('success', 'Achievement removed.');
+    }
+
+    public function storeCertificate(Request $request, Student $student): \Illuminate\Http\RedirectResponse
+    {
+        $data = $request->validate([
+            'title' => 'required|string|max:150',
+            'type' => 'required|in:academic,completion,participation,other',
+            'description' => 'nullable|string|max:1000',
+            'issued_date' => 'nullable|date',
+            'issued_by' => 'nullable|string|max:100',
+            'attachment' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ]);
+        if ($request->hasFile('attachment')) {
+            $data['attachment'] = Media::storeDocument($request->file('attachment'), 'certificates/' . $student->id);
+        }
+        $student->certificates()->create($data);
+        $student->logActivity('certificate', 'Certificate added', $data['title']);
+        return back()->with('success', 'Certificate recorded.');
+    }
+
+    public function destroyCertificate(Student $student, \App\Models\Certificate $certificate): \Illuminate\Http\RedirectResponse
+    {
+        abort_if($certificate->student_id !== $student->id, 403);
+        $certificate->delete();
+        return back()->with('success', 'Certificate removed.');
     }
 
     protected function validateData(Request $request, ?int $ignore = null): array
@@ -372,7 +455,6 @@ class StudentController extends Controller
             'status' => ['nullable', Rule::in(Student::STATUSES)],
         ]);
 
-        // Guard duplicate roll inside the same class + section
         if (! empty($data['roll']) && ! empty($data['class_id']) && ! empty($data['section_id'])) {
             $duplicate = Student::query()
                 ->where('class_id', $data['class_id'])

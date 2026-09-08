@@ -8,6 +8,7 @@ use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Subject;
 use App\Models\Teacher;
+use App\Support\ConflictDetector;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -79,13 +80,21 @@ class RoutineController extends Controller
             'room' => 'nullable|string|max:50',
         ]);
 
+        // Conflict detection
+        $conflicts = ConflictDetector::checkRoutine(null, $data);
+        if (!empty($conflicts['critical']) && !$request->boolean('force_save')) {
+            return back()->withInput()->with('conflicts', $conflicts)
+                ->with('error', 'Conflict detected. Please review and confirm to proceed.');
+        }
+
         Routine::create($data);
 
+        $msg = empty($conflicts['warnings']) ? 'Routine slot added successfully.' : 'Routine slot added with warnings.';
         return redirect()->route('routines.index', [
             'academic_year_id' => $data['academic_year_id'],
             'class_id' => $data['class_id'],
             'section_id' => $data['section_id'],
-        ])->with('success', 'Routine slot added successfully.');
+        ])->with('success', $msg);
     }
 
     public function edit(Routine $routine): View
@@ -115,13 +124,21 @@ class RoutineController extends Controller
             'room' => 'nullable|string|max:50',
         ]);
 
+        // Conflict detection
+        $conflicts = ConflictDetector::checkRoutine($routine->id, $data);
+        if (!empty($conflicts['critical']) && !$request->boolean('force_save')) {
+            return back()->withInput()->with('conflicts', $conflicts)
+                ->with('error', 'Conflict detected. Please review and confirm to proceed.');
+        }
+
         $routine->update($data);
 
+        $msg = empty($conflicts['warnings']) ? 'Routine updated successfully.' : 'Routine updated with warnings.';
         return redirect()->route('routines.index', [
             'academic_year_id' => $data['academic_year_id'],
             'class_id' => $data['class_id'],
             'section_id' => $data['section_id'],
-        ])->with('success', 'Routine updated successfully.');
+        ])->with('success', $msg);
     }
 
     public function duplicate(Routine $routine): RedirectResponse

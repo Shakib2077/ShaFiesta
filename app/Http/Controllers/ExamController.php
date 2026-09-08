@@ -9,6 +9,7 @@ use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Student;
 use App\Models\Subject;
+use App\Support\ConflictDetector;
 use App\Support\Grade;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -46,10 +47,19 @@ class ExamController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validateData($request);
+
+        // Conflict detection
+        $conflicts = ConflictDetector::checkExam(null, $data);
+        if (!empty($conflicts['critical']) && !$request->boolean('force_save')) {
+            return back()->withInput()->with('conflicts', $conflicts)
+                ->with('error', 'Exam conflict detected. Please review and confirm to proceed.');
+        }
+
         $data['created_by'] = auth()->id();
         $exam = Exam::create($data);
 
-        return redirect()->route('exams.index')->with('success', "Exam {$exam->name} scheduled successfully.");
+        $msg = empty($conflicts['warnings']) ? "Exam {$exam->name} scheduled successfully." : "Exam {$exam->name} scheduled with warnings.";
+        return redirect()->route('exams.index')->with('success', $msg);
     }
 
     public function edit(Exam $exam): View
@@ -64,9 +74,19 @@ class ExamController extends Controller
 
     public function update(Request $request, Exam $exam): RedirectResponse
     {
-        $exam->update($this->validateData($request));
+        $data = $this->validateData($request);
 
-        return redirect()->route('exams.index')->with('success', 'Exam updated successfully.');
+        // Conflict detection
+        $conflicts = ConflictDetector::checkExam($exam->id, $data);
+        if (!empty($conflicts['critical']) && !$request->boolean('force_save')) {
+            return back()->withInput()->with('conflicts', $conflicts)
+                ->with('error', 'Exam conflict detected. Please review and confirm to proceed.');
+        }
+
+        $exam->update($data);
+
+        $msg = empty($conflicts['warnings']) ? 'Exam updated successfully.' : 'Exam updated with warnings.';
+        return redirect()->route('exams.index')->with('success', $msg);
     }
 
     public function destroy(Exam $exam): RedirectResponse

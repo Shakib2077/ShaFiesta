@@ -77,6 +77,36 @@ class Student extends Model
         return $this->hasMany(Mark::class);
     }
 
+    public function bookIssues(): HasMany
+    {
+        return $this->hasMany(BookIssue::class);
+    }
+
+    public function bus()
+    {
+        return $this->belongsToMany(Bus::class, 'bus_assignments')->first();
+    }
+
+    public function busAssignment()
+    {
+        return $this->belongsToMany(Bus::class, 'bus_assignments');
+    }
+
+    public function achievements(): HasMany
+    {
+        return $this->hasMany(Achievement::class);
+    }
+
+    public function certificates(): HasMany
+    {
+        return $this->hasMany(Certificate::class);
+    }
+
+    public function feeAssignments(): HasMany
+    {
+        return $this->hasMany(FeeAssignment::class);
+    }
+
     public function getPhotoUrlAttribute(): ?string
     {
         return $this->photo ? asset('storage/'.$this->photo) : null;

@@ -17,6 +17,7 @@
 
 <div class="sf-card" style="max-width:700px">
     <div class="card-body">
+        @include('partials.conflict-warnings')
         <form method="POST" action="{{ $action }}">
             @csrf
             @if($isEdit) @method('PUT') @endif

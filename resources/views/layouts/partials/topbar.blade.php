@@ -22,6 +22,11 @@
             {{-- Theme & Language switcher --}}
             @include('layouts.partials.locale-switcher')
 
+            {{-- View Website link --}}
+            <a href="{{ route('public.home') }}" target="_blank" class="btn btn-sm btn-soft-primary d-none d-md-inline-flex align-items-center gap-1">
+                <i class="bi bi-globe2"></i> View Website
+            </a>
+
             {{-- Academic year badge --}}
             <span class="d-none d-md-inline-flex align-items-center gap-1 badge text-bg-light border fs-8 px-2 py-1">
                 <i class="bi bi-calendar3"></i> {{ optional(current_academic_year())->name ?? '—' }}

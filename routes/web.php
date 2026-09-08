@@ -20,7 +20,6 @@ use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FeeStructureController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\GradingRuleController;
-use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReportsCenterController;
 use App\Http\Controllers\ResultController;
 use App\Http\Controllers\RoutineController;
@@ -36,19 +35,36 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Web Routes
+| Public Website Routes (no auth required)
 |--------------------------------------------------------------------------
 */
+Route::get('/', [\App\Http\Controllers\Public\HomeController::class, 'index'])->name('public.home');
+Route::get('/about', [\App\Http\Controllers\Public\AboutController::class, 'index'])->name('public.about');
+Route::get('/our-teachers', [\App\Http\Controllers\Public\TeachersPublicController::class, 'index'])->name('public.teachers');
+Route::get('/our-teachers/{teacher}', [\App\Http\Controllers\Public\TeachersPublicController::class, 'show'])->name('public.teacher.show');
+Route::get('/school-news', [\App\Http\Controllers\Public\NewsPublicController::class, 'index'])->name('public.news');
+Route::get('/school-news/{news}', [\App\Http\Controllers\Public\NewsPublicController::class, 'show'])->name('public.news.show');
+Route::get('/school-events', [\App\Http\Controllers\Public\EventsPublicController::class, 'index'])->name('public.events');
+Route::get('/gallery', [\App\Http\Controllers\Public\GalleryPublicController::class, 'index'])->name('public.gallery');
+Route::get('/achievements', [\App\Http\Controllers\Public\AchievementsPublicController::class, 'index'])->name('public.achievements');
+Route::get('/facilities', [\App\Http\Controllers\Public\FacilitiesPublicController::class, 'index'])->name('public.facilities');
+Route::get('/videos', [\App\Http\Controllers\Public\VideosPublicController::class, 'index'])->name('public.videos');
+Route::get('/school-notices', [\App\Http\Controllers\Public\NoticesPublicController::class, 'index'])->name('public.notices');
+Route::get('/downloads', [\App\Http\Controllers\Public\DownloadsPublicController::class, 'index'])->name('public.downloads');
+Route::get('/downloads/{download}/file', [\App\Http\Controllers\Public\DownloadsPublicController::class, 'download'])->name('public.downloads.file');
+Route::get('/admission', [\App\Http\Controllers\Public\AdmissionPublicController::class, 'index'])->name('public.admission');
+Route::post('/admission', [\App\Http\Controllers\Public\AdmissionPublicController::class, 'store'])->name('public.admission.store');
+Route::get('/contact', [\App\Http\Controllers\Public\ContactPublicController::class, 'index'])->name('public.contact');
+Route::post('/contact', [\App\Http\Controllers\Public\ContactPublicController::class, 'store'])->name('public.contact.store');
 
-Route::get('/', function () {
-    return auth()->check()
-        ? redirect()->route('dashboard')
-        : redirect()->route('login');
-});
-
-// Language preference (English / Bangla) — stored in a long-lived cookie
+// Language preference
 Route::get('/locale/{lang}', [LocaleController::class, 'switch'])->name('locale.switch');
 
+/*
+|--------------------------------------------------------------------------
+| Admin Routes (auth required)
+|--------------------------------------------------------------------------
+*/
 Route::middleware('auth')->group(function () {
 
     // Dashboard
@@ -76,11 +92,9 @@ Route::middleware('auth')->group(function () {
     Route::resource('sections', SectionController::class)->except('show');
     Route::resource('subjects', SubjectController::class)->except('show');
 
-    // JSON lookups used by dependent dropdowns
-    Route::get('/api/sections-of-class/{schoolClass}', [SectionController::class, 'sectionsOfClass'])
-        ->name('api.sections-of-class');
-    Route::get('/api/subjects-of-class/{schoolClass}', [SubjectController::class, 'subjectsOfClass'])
-        ->name('api.subjects-of-class');
+    // JSON lookups
+    Route::get('/api/sections-of-class/{schoolClass}', [SectionController::class, 'sectionsOfClass'])->name('api.sections-of-class');
+    Route::get('/api/subjects-of-class/{schoolClass}', [SubjectController::class, 'subjectsOfClass'])->name('api.subjects-of-class');
 
     // ---------- Teachers & Staff ----------
     Route::resource('teachers', TeacherController::class);
@@ -106,6 +120,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/students/{student}/id-card-pdf', [StudentController::class, 'idCardPdf'])->name('students.id-card.pdf');
     Route::get('/students/promote', [PromotionController::class, 'create'])->name('students.promote');
     Route::post('/students/promote', [PromotionController::class, 'store'])->name('students.promote.store');
+    Route::post('/students/{student}/achievements', [StudentController::class, 'storeAchievement'])->name('students.achievements.store');
+    Route::delete('/students/{student}/achievements/{achievement}', [StudentController::class, 'destroyAchievement'])->name('students.achievements.destroy');
+    Route::post('/students/{student}/certificates', [StudentController::class, 'storeCertificate'])->name('students.certificates.store');
+    Route::delete('/students/{student}/certificates/{certificate}', [StudentController::class, 'destroyCertificate'])->name('students.certificates.destroy');
     Route::resource('students', StudentController::class);
 
     // ---------- Attendance ----------
@@ -231,6 +249,178 @@ Route::middleware('auth')->group(function () {
     Route::get('/reports-center', [ReportsCenterController::class, 'index'])->name('reports.center');
     Route::get('/reports-center/generate', [ReportsCenterController::class, 'generate'])->name('reports.generate');
     Route::get('/reports-center/export-pdf', [ReportsCenterController::class, 'exportPdf'])->name('reports.export-pdf');
+
+    // ---------- Monthly School Report ----------
+    Route::get('/monthly-report', [\App\Http\Controllers\MonthlyReportController::class, 'index'])->name('reports.monthly');
+    Route::get('/monthly-report/generate', [\App\Http\Controllers\MonthlyReportController::class, 'generate'])->name('reports.monthly.generate');
+    Route::get('/monthly-report/pdf', [\App\Http\Controllers\MonthlyReportController::class, 'pdf'])->name('reports.monthly.pdf');
+
+    // ---------- Smart Alert Center ----------
+    Route::get('/alerts', [\App\Http\Controllers\AlertCenterController::class, 'index'])->name('alerts.center');
+    Route::get('/alerts/stats', [\App\Http\Controllers\AlertCenterController::class, 'stats'])->name('alerts.stats');
+
+    // ---------- Performance Intelligence ----------
+    Route::get('/performance', [\App\Http\Controllers\PerformanceController::class, 'index'])->name('performance.index');
+
+    // ---------- Import Center ----------
+    Route::get('/import', [\App\Http\Controllers\ImportController::class, 'index'])->name('import.index');
+    Route::post('/import/preview', [\App\Http\Controllers\ImportController::class, 'preview'])->name('import.preview');
+    Route::post('/import/execute', [\App\Http\Controllers\ImportController::class, 'execute'])->name('import.execute');
+    Route::get('/import/template/{type}', [\App\Http\Controllers\ImportController::class, 'template'])->name('import.template');
+
+    // ---------- Data Quality ----------
+    Route::get('/data-quality', [\App\Http\Controllers\DataQualityController::class, 'index'])->name('quality.index');
+
+    // ---------- System Maintenance ----------
+    Route::get('/system/maintenance', [\App\Http\Controllers\SystemController::class, 'maintenance'])->name('system.maintenance');
+    Route::post('/system/backup/create', [\App\Http\Controllers\SystemController::class, 'createBackup'])->name('system.backup.create');
+    Route::get('/system/backup/download/{filename}', [\App\Http\Controllers\SystemController::class, 'downloadBackup'])->name('system.backup.download');
+    Route::delete('/system/backup/delete/{filename}', [\App\Http\Controllers\SystemController::class, 'deleteBackup'])->name('system.backup.delete');
+    Route::post('/system/cache/clear', [\App\Http\Controllers\SystemController::class, 'clearCache'])->name('system.cache.clear');
+    Route::post('/system/optimize', [\App\Http\Controllers\SystemController::class, 'optimize'])->name('system.optimize');
+
+    // ---------- Bulk Operations Center ----------
+    Route::get('/bulk', [\App\Http\Controllers\BulkController::class, 'index'])->name('bulk.index');
+    Route::post('/bulk/import-students', [\App\Http\Controllers\BulkController::class, 'importStudents'])->name('bulk.import-students');
+    Route::post('/bulk/fee-assign', [\App\Http\Controllers\BulkController::class, 'bulkFeeAssignment'])->name('bulk.fee-assign');
+    Route::post('/bulk/attendance', [\App\Http\Controllers\BulkController::class, 'bulkAttendance'])->name('bulk.attendance');
+    Route::patch('/bulk/status-update', [\App\Http\Controllers\BulkController::class, 'bulkStatusUpdate'])->name('bulk.status-update');
+    Route::post('/bulk/import-marks', [\App\Http\Controllers\BulkController::class, 'importMarks'])->name('bulk.import-marks');
+    Route::post('/bulk/id-cards', [\App\Http\Controllers\BulkController::class, 'bulkIdCards'])->name('bulk.id-cards');
+    Route::get('/print-center', [\App\Http\Controllers\BulkController::class, 'printCenter'])->name('bulk.print-center');
+
+    // ---------- School Calendar ----------
+    Route::get('/calendar', [\App\Http\Controllers\CalendarController::class, 'index'])->name('calendar.index');
+
+    // ---------- Document Generator ----------
+    Route::get('/documents/student/{student}/id-card', [\App\Http\Controllers\DocumentGeneratorController::class, 'studentIdCard'])->name('documents.student-id-card');
+    Route::get('/documents/student/{student}/id-card-pdf', [\App\Http\Controllers\DocumentGeneratorController::class, 'studentIdCardPdf'])->name('documents.student-id-card.pdf');
+    Route::get('/documents/teacher/{teacher}/id-card', [\App\Http\Controllers\DocumentGeneratorController::class, 'teacherIdCard'])->name('documents.teacher-id-card');
+    Route::get('/documents/teacher/{teacher}/id-card-pdf', [\App\Http\Controllers\DocumentGeneratorController::class, 'teacherIdCardPdf'])->name('documents.teacher-id-card.pdf');
+    Route::get('/documents/staff/{staff}/id-card', [\App\Http\Controllers\DocumentGeneratorController::class, 'staffIdCard'])->name('documents.staff-id-card');
+    Route::get('/documents/staff/{staff}/id-card-pdf', [\App\Http\Controllers\DocumentGeneratorController::class, 'staffIdCardPdf'])->name('documents.staff-id-card.pdf');
+
+    Route::get('/documents/certificates', [\App\Http\Controllers\DocumentGeneratorController::class, 'index'])->name('documents.certificates');
+    Route::get('/documents/certificates/create', [\App\Http\Controllers\DocumentGeneratorController::class, 'create'])->name('documents.certificate.create');
+    Route::post('/documents/certificates', [\App\Http\Controllers\DocumentGeneratorController::class, 'store'])->name('documents.certificate.store');
+    Route::get('/documents/certificates/{certificate}/preview', [\App\Http\Controllers\DocumentGeneratorController::class, 'preview'])->name('documents.certificate.preview');
+    Route::get('/documents/certificates/{certificate}/pdf', [\App\Http\Controllers\DocumentGeneratorController::class, 'printPdf'])->name('documents.certificate.pdf');
+    Route::delete('/documents/certificates/{certificate}', [\App\Http\Controllers\DocumentGeneratorController::class, 'destroy'])->name('documents.certificate.destroy');
+    Route::post('/documents/certificates/bulk', [\App\Http\Controllers\DocumentGeneratorController::class, 'bulkCertificates'])->name('documents.certificates.bulk');
+    Route::post('/documents/bulk-id-cards', [\App\Http\Controllers\DocumentGeneratorController::class, 'bulkStudentIdCards'])->name('documents.bulk-id-cards');
+
+    // Entity lookup API
+    Route::get('/api/entities/{type}', function (string $type) {
+        $class = match($type) { 'student' => \App\Models\Student::class, 'teacher' => \App\Models\Teacher::class, 'staff' => \App\Models\Staff::class, default => null };
+        if (!$class) return response()->json([]);
+        $idField = match($type) { 'student' => 'student_id', 'teacher' => 'teacher_id', 'staff' => 'staff_id', default => 'id' };
+        return response()->json($class::orderBy('name')->get()->map(fn($e) => ['id' => $e->id, 'name' => $e->name, 'id_field' => $e->$idField ?? $e->id]));
+    })->name('api.entities');
+
+    // ---------- Conflict Detection ----------
+    Route::get('/conflicts', [\App\Http\Controllers\ConflictController::class, 'summary'])->name('conflicts.summary');
+    Route::post('/conflicts/check-routine', [\App\Http\Controllers\ConflictController::class, 'checkRoutine'])->name('conflicts.check-routine');
+    Route::post('/conflicts/check-exam', [\App\Http\Controllers\ConflictController::class, 'checkExam'])->name('conflicts.check-exam');
+
+    // ---------- Class Health ----------
+    Route::get('/health', [\App\Http\Controllers\ClassHealthController::class, 'index'])->name('health.index');
+    Route::get('/health/class/{class}', [\App\Http\Controllers\ClassHealthController::class, 'show'])->name('health.show');
+
+    // ---------- Advanced Student Search ----------
+    Route::get('/search/students', [\App\Http\Controllers\AdvancedSearchController::class, 'index'])->name('search.index');
+    Route::post('/search/save-filter', [\App\Http\Controllers\AdvancedSearchController::class, 'saveFilter'])->name('search.save-filter');
+    Route::delete('/search/filter/{filter}', [\App\Http\Controllers\AdvancedSearchController::class, 'destroyFilter'])->name('search.destroy-filter');
+    Route::get('/search/export', [\App\Http\Controllers\AdvancedSearchController::class, 'export'])->name('search.export');
+
+    // ---------- Website Content Management (Admin CMS) ----------
+    // News
+    Route::get('/website/news', [\App\Http\Controllers\Website\NewsController::class, 'index'])->name('admin.news.index');
+    Route::get('/website/news/create', [\App\Http\Controllers\Website\NewsController::class, 'create'])->name('admin.news.create');
+    Route::post('/website/news', [\App\Http\Controllers\Website\NewsController::class, 'store'])->name('admin.news.store');
+    Route::get('/website/news/{news}/edit', [\App\Http\Controllers\Website\NewsController::class, 'edit'])->name('admin.news.edit');
+    Route::put('/website/news/{news}', [\App\Http\Controllers\Website\NewsController::class, 'update'])->name('admin.news.update');
+    Route::delete('/website/news/{news}', [\App\Http\Controllers\Website\NewsController::class, 'destroy'])->name('admin.news.destroy');
+
+    // Gallery
+    Route::get('/website/gallery', [\App\Http\Controllers\Website\GalleryController::class, 'index'])->name('admin.gallery.index');
+    Route::get('/website/gallery/create', [\App\Http\Controllers\Website\GalleryController::class, 'create'])->name('admin.gallery.create');
+    Route::post('/website/gallery', [\App\Http\Controllers\Website\GalleryController::class, 'store'])->name('admin.gallery.store');
+    Route::delete('/website/gallery/{image}', [\App\Http\Controllers\Website\GalleryController::class, 'destroy'])->name('admin.gallery.destroy');
+
+    // Videos
+    Route::get('/website/videos', [\App\Http\Controllers\Website\VideoController::class, 'index'])->name('admin.videos.index');
+    Route::get('/website/videos/create', [\App\Http\Controllers\Website\VideoController::class, 'create'])->name('admin.videos.create');
+    Route::post('/website/videos', [\App\Http\Controllers\Website\VideoController::class, 'store'])->name('admin.videos.store');
+    Route::delete('/website/videos/{video}', [\App\Http\Controllers\Website\VideoController::class, 'destroy'])->name('admin.videos.destroy');
+
+    // Facilities
+    Route::get('/website/facilities', [\App\Http\Controllers\Website\FacilityController::class, 'index'])->name('admin.facilities.index');
+    Route::get('/website/facilities/create', [\App\Http\Controllers\Website\FacilityController::class, 'create'])->name('admin.facilities.create');
+    Route::post('/website/facilities', [\App\Http\Controllers\Website\FacilityController::class, 'store'])->name('admin.facilities.store');
+    Route::get('/website/facilities/{facility}/edit', [\App\Http\Controllers\Website\FacilityController::class, 'edit'])->name('admin.facilities.edit');
+    Route::put('/website/facilities/{facility}', [\App\Http\Controllers\Website\FacilityController::class, 'update'])->name('admin.facilities.update');
+    Route::delete('/website/facilities/{facility}', [\App\Http\Controllers\Website\FacilityController::class, 'destroy'])->name('admin.facilities.destroy');
+
+    // Downloads
+    Route::get('/website/downloads', [\App\Http\Controllers\Website\DownloadController::class, 'index'])->name('admin.downloads.index');
+    Route::get('/website/downloads/create', [\App\Http\Controllers\Website\DownloadController::class, 'create'])->name('admin.downloads.create');
+    Route::post('/website/downloads', [\App\Http\Controllers\Website\DownloadController::class, 'store'])->name('admin.downloads.store');
+    Route::delete('/website/downloads/{download}', [\App\Http\Controllers\Website\DownloadController::class, 'destroy'])->name('admin.downloads.destroy');
+
+    // Admission Inquiries
+    Route::get('/website/inquiries', [\App\Http\Controllers\Website\InquiryController::class, 'index'])->name('admin.inquiries.index');
+    Route::get('/website/inquiries/{inquiry}', [\App\Http\Controllers\Website\InquiryController::class, 'show'])->name('admin.inquiries.show');
+    Route::patch('/website/inquiries/{inquiry}/status', [\App\Http\Controllers\Website\InquiryController::class, 'updateStatus'])->name('admin.inquiries.update-status');
+    Route::delete('/website/inquiries/{inquiry}', [\App\Http\Controllers\Website\InquiryController::class, 'destroy'])->name('admin.inquiries.destroy');
+
+    // Contact Messages
+    Route::get('/website/messages', [\App\Http\Controllers\Website\ContactMessageController::class, 'index'])->name('admin.messages.index');
+    Route::get('/website/messages/{message}', [\App\Http\Controllers\Website\ContactMessageController::class, 'show'])->name('admin.messages.show');
+    Route::patch('/website/messages/{message}/status', [\App\Http\Controllers\Website\ContactMessageController::class, 'updateStatus'])->name('admin.messages.update-status');
+    Route::delete('/website/messages/{message}', [\App\Http\Controllers\Website\ContactMessageController::class, 'destroy'])->name('admin.messages.destroy');
+
+    // Website Settings
+    Route::get('/website/settings', [\App\Http\Controllers\Website\WebsiteSettingsController::class, 'index'])->name('admin.website-settings.index');
+    Route::put('/website/settings', [\App\Http\Controllers\Website\WebsiteSettingsController::class, 'update'])->name('admin.website-settings.update');
+
+    // Hero Sliders
+    Route::get('/website/hero-sliders', [\App\Http\Controllers\Website\HeroSliderController::class, 'index'])->name('admin.hero-sliders.index');
+    Route::get('/website/hero-sliders/create', [\App\Http\Controllers\Website\HeroSliderController::class, 'create'])->name('admin.hero-sliders.create');
+    Route::post('/website/hero-sliders', [\App\Http\Controllers\Website\HeroSliderController::class, 'store'])->name('admin.hero-sliders.store');
+    Route::get('/website/hero-sliders/{heroSlider}/edit', [\App\Http\Controllers\Website\HeroSliderController::class, 'edit'])->name('admin.hero-sliders.edit');
+    Route::put('/website/hero-sliders/{heroSlider}', [\App\Http\Controllers\Website\HeroSliderController::class, 'update'])->name('admin.hero-sliders.update');
+    Route::delete('/website/hero-sliders/{heroSlider}', [\App\Http\Controllers\Website\HeroSliderController::class, 'destroy'])->name('admin.hero-sliders.destroy');
+
+    // School Statistics
+    Route::get('/website/statistics', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'index'])->name('admin.statistics.index');
+    Route::get('/website/statistics/create', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'create'])->name('admin.statistics.create');
+    Route::post('/website/statistics', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'store'])->name('admin.statistics.store');
+    Route::get('/website/statistics/{statistic}/edit', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'edit'])->name('admin.statistics.edit');
+    Route::put('/website/statistics/{statistic}', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'update'])->name('admin.statistics.update');
+    Route::delete('/website/statistics/{statistic}', [\App\Http\Controllers\Website\SchoolStatisticController::class, 'destroy'])->name('admin.statistics.destroy');
+
+    // Why Choose Us
+    Route::get('/website/why-choose-us', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'index'])->name('admin.why-choose-us.index');
+    Route::get('/website/why-choose-us/create', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'create'])->name('admin.why-choose-us.create');
+    Route::post('/website/why-choose-us', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'store'])->name('admin.why-choose-us.store');
+    Route::get('/website/why-choose-us/{whyChooseUs}/edit', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'edit'])->name('admin.why-choose-us.edit');
+    Route::put('/website/why-choose-us/{whyChooseUs}', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'update'])->name('admin.why-choose-us.update');
+    Route::delete('/website/why-choose-us/{whyChooseUs}', [\App\Http\Controllers\Website\WhyChooseUsController::class, 'destroy'])->name('admin.why-choose-us.destroy');
+
+    // Testimonials
+    Route::get('/website/testimonials', [\App\Http\Controllers\Website\TestimonialController::class, 'index'])->name('admin.testimonials.index');
+    Route::get('/website/testimonials/create', [\App\Http\Controllers\Website\TestimonialController::class, 'create'])->name('admin.testimonials.create');
+    Route::post('/website/testimonials', [\App\Http\Controllers\Website\TestimonialController::class, 'store'])->name('admin.testimonials.store');
+    Route::get('/website/testimonials/{testimonial}/edit', [\App\Http\Controllers\Website\TestimonialController::class, 'edit'])->name('admin.testimonials.edit');
+    Route::put('/website/testimonials/{testimonial}', [\App\Http\Controllers\Website\TestimonialController::class, 'update'])->name('admin.testimonials.update');
+    Route::delete('/website/testimonials/{testimonial}', [\App\Http\Controllers\Website\TestimonialController::class, 'destroy'])->name('admin.testimonials.destroy');
 });
+
+// Public QR verification (no auth)
+Route::get('/verify/certificate/{number}', [\App\Http\Controllers\DocumentGeneratorController::class, 'verifyCertificate'])->name('verify.certificate');
+Route::get('/verify/student/{studentId}', function (string $studentId) {
+    $student = \App\Models\Student::where('student_id', $studentId)->first();
+    return view('documents.verify-student', compact('student', 'studentId'));
+})->name('verify.student');
 
 require __DIR__.'/auth.php';

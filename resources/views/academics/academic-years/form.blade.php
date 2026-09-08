@@ -10,7 +10,7 @@
         <x-input name="end_date" label="End date" type="date" value="{{ isset($year) && $year->end_date ? $year->end_date->format('Y-m-d') : '' }}" required />
     </div>
     <div class="col-12">
-        <x-check name="is_active" label="Set as the active academic year" checked="{{ ($year->is_active ?? false) || !AcademicYear::where('is_active', true)->exists() }}" hint="Making this year active automatically deactivates any other active year." />
+        <x-check name="is_active" label="Set as the active academic year" checked="{{ ($year->is_active ?? false) || !\App\Models\AcademicYear::where('is_active', true)->exists() }}" hint="Making this year active automatically deactivates any other active year." />
     </div>
     <div class="col-12 mt-2">
         <button type="submit" class="btn btn-primary px-4"><i class="bi bi-check-lg me-1"></i>{{ isset($year) ? 'Update' : 'Create' }} Academic Year</button>

@@ -2,11 +2,14 @@
 
 use App\Models\AcademicYear;
 use App\Support\SchoolSettings;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 if (! function_exists('school_setting')) {
     function school_setting(string $key, mixed $default = null): mixed
     {
+        // SchoolSettings already uses static in-memory cache per request.
+        // For extra safety, we rely on that class.
         $configured = config('school.'.$key, $default);
         $db = SchoolSettings::get($key, $configured);
 
@@ -23,40 +26,52 @@ if (! function_exists('school_info')) {
     /** Merged array of school branding values (DB over defaults). */
     function school_info(): array
     {
-        $defaults = config('school');
-        $merged = [];
-        foreach (array_keys($defaults) as $key) {
-            $merged[$key] = school_setting($key, $defaults[$key]);
-        }
-
-        return $merged;
+        return Cache::remember('school_info_all', 600, function () {
+            $defaults = config('school');
+            $merged = [];
+            foreach (array_keys($defaults) as $key) {
+                $merged[$key] = school_setting($key, $defaults[$key]);
+            }
+            return $merged;
+        });
     }
 }
 
 if (! function_exists('school_logo_url')) {
     function school_logo_url(): ?string
     {
-        $logo = school_setting('school_logo');
-
-        return $logo ? Storage::disk('public')->url($logo) : null;
+        return Cache::remember('school_logo_url', 600, function () {
+            $logo = school_setting('school_logo');
+            return $logo ? Storage::disk('public')->url($logo) : null;
+        });
     }
 }
 
 if (! function_exists('school_favicon_url')) {
     function school_favicon_url(): string
     {
-        $favicon = school_setting('school_favicon');
-
-        return $favicon ? Storage::disk('public')->url($favicon) : (school_logo_url() ?: asset('vendor/img/favicon.svg'));
+        return Cache::remember('school_favicon_url', 600, function () {
+            $favicon = school_setting('school_favicon');
+            return $favicon ? Storage::disk('public')->url($favicon) : (school_logo_url() ?: asset('vendor/img/favicon.svg'));
+        });
     }
 }
 
 if (! function_exists('current_academic_year')) {
     function current_academic_year(): ?AcademicYear
     {
-        $active = AcademicYear::where('is_active', true)->first();
+        // Cache for 5 minutes — academic years rarely change
+        return Cache::remember('current_academic_year', 300, function () {
+            $active = AcademicYear::where('is_active', true)->first();
+            return $active ?? AcademicYear::latest('start_date')->first();
+        });
+    }
+}
 
-        return $active ?? AcademicYear::latest('start_date')->first();
+if (! function_exists('flush_academic_year_cache')) {
+    function flush_academic_year_cache(): void
+    {
+        Cache::forget('current_academic_year');
     }
 }
 
